@@ -1,0 +1,14 @@
+{
+  "appId": "com.jiyarul.app",
+  "appName": "Jiyarul",
+  "webDir": "www",
+  "server": {
+    "url": "https://jiyarul-shere.onrender.com",
+    "cleartext": false,
+    "androidScheme": "https",
+    "allowNavigation": ["jiyarul-shere.onrender.com"]
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

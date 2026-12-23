@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jiyarul</title>
+<style>
+  html,body{height:100%;margin:0;background:#0b141a;color:#e9edef;font-family:system-ui,sans-serif}
+  body{display:flex;align-items:center;justify-content:center;text-align:center;padding:20px}
+  button{background:#00a884;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px;margin-top:14px}
+</style>
+</head>
+<body>
+  <div>
+    <h2>Jiyarul</h2>
+    <p id="msg">Loading...</p>
+    <button onclick="go()">Try again</button>
+  </div>
+<script>
+  var URL_ = "https://jiyarul-shere.onrender.com";
+  function go(){ document.getElementById('msg').textContent = 'Connecting to server...'; location.replace(URL_); }
+  setTimeout(go, 300);
+</script>
+</body>
+</html>
