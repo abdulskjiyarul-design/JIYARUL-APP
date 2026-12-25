@@ -278,40 +278,115 @@ jobs:
           }
           EOF_DART
           cat > patch.py <<'EOF_PY'
-          import os,re,sys
-          from PIL import Image,ImageDraw
+          import os, re, sys
+          from PIL import Image, ImageDraw
+
           # --- AndroidManifest ---
-          p='app/android/app/src/main/AndroidManifest.xml'
-          s=open(p).read()
-          if 'xmlns:tools' not in s: s=s.replace('<manifest ','<manifest xmlns:tools="http://schemas.android.com/tools" ',1)
-          names=['INTERNET','CAMERA','RECORD_AUDIO','MODIFY_AUDIO_SETTINGS','WAKE_LOCK','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PROJECTION','FOREGROUND_SERVICE_MICROPHONE','POST_NOTIFICATIONS']
-          perms=''.join('<uses-permission android:name="android.permission.%s"/>'%x for x in names)
-          svc='<service android:name="de.julianassmann.flutter_background.IsolateHolderService" android:enabled="true" android:exported="false" android:foregroundServiceType="mediaProjection|microphone" tools:replace="android:foregroundServiceType"/>'
-          perms+='<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>'
-          s=s.replace('<application',perms+'<application',1).replace('</application>',svc+'</application>',1)
-          s=re.sub(r'android:label="[^"]*"','android:label="Jiyarul"',s,1)
-          open(p,'w').write(s)
-          # --- Gradle: compileSdk 36, minSdk 24 (Kotlin DSL + Groovy) ---
-          done=0
-          for f in ['app/android/app/build.gradle.kts','app/android/app/build.gradle']:
-              if not os.path.exists(f): continue
-              t=open(f).read()
-              t=re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion','compileSdk = 36',t)
-              t=re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion','compileSdkVersion 36',t)
-              t=re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion','minSdk = 24',t)
-              t=re.sub(r'minSdkVersion\s+flutter\.minSdkVersion','minSdkVersion 24',t)
-              open(f,'w').write(t); done+=1
-              print(f); [print('  ',l.strip()) for l in t.splitlines() if re.search(r'compileSdk|minSdk',l)]
-              if not re.search(r'compileSdk(Version)?\s*=?\s*36',t) or not re.search(r'minSdk(Version)?\s*=?\s*24',t): sys.exit('GRADLE PATCH FAILED: '+f)
-          if not done: sys.exit('no gradle file found')
-          # --- Icon ---
+          p = 'app/android/app/src/main/AndroidManifest.xml'
+          s = open(p, encoding='utf-8').read()
+          if 'xmlns:tools' not in s:
+              s = s.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+          names = ['INTERNET', 'CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS',
+                   'WAKE_LOCK', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PROJECTION',
+                   'FOREGROUND_SERVICE_MICROPHONE', 'POST_NOTIFICATIONS']
+          perms = ''.join(
+              '<uses-permission android:name="android.permission.%s"/>' % x for x in names
+          )
+          svc = ('<service android:name="de.julianassmann.flutter_background.IsolateHolderService" '
+                 'android:enabled="true" android:exported="false" '
+                 'android:foregroundServiceType="mediaProjection|microphone" '
+                 'tools:replace="android:foregroundServiceType"/>')
+          perms += '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>'
+          if 'android.permission.INTERNET' not in s:
+              s = s.replace('<application', perms + '<application', 1)
+          elif 'IsolateHolderService' not in s:
+              s = s.replace('<application', '<application', 1)
+          if 'IsolateHolderService' not in s:
+              s = s.replace('</application>', svc + '</application>', 1)
+          s = re.sub(r'android:label="[^"]*"', 'android:label="Jiyarul"', s, count=1)
+          open(p, 'w', encoding='utf-8').write(s)
+
+          # --- Force Android SDK levels in either Kotlin DSL or Groovy DSL ---
+          def force_sdk_levels(path):
+              source = open(path, encoding='utf-8').read()
+              kotlin_dsl = path.endswith('.gradle.kts')
+              lines = source.splitlines()
+              found_compile = False
+              found_min = False
+              updated = []
+
+              compile_re = re.compile(r'^(\s*)(?:compileSdk|compileSdkVersion)\b.*$')
+              min_re = re.compile(r'^(\s*)(?:minSdk|minSdkVersion)\b.*$')
+
+              for line in lines:
+                  # Do not alter commented-out examples.
+                  stripped = line.lstrip()
+                  if stripped.startswith('//'):
+                      updated.append(line)
+                      continue
+                  match = compile_re.match(line)
+                  if match:
+                      indent = match.group(1)
+                      updated.append(indent + ('compileSdk = 36' if kotlin_dsl else 'compileSdk 36'))
+                      found_compile = True
+                      continue
+                  match = min_re.match(line)
+                  if match:
+                      indent = match.group(1)
+                      updated.append(indent + ('minSdk = 24' if kotlin_dsl else 'minSdk 24'))
+                      found_min = True
+                      continue
+                  updated.append(line)
+
+              if not found_compile or not found_min:
+                  android_match = re.search(r'(?m)^(\s*)android\s*\{', '\n'.join(updated))
+                  if not android_match:
+                      raise RuntimeError('Could not find android { block in ' + path)
+                  indent = android_match.group(1) + '    '
+                  additions = []
+                  if not found_compile:
+                      additions.append(indent + ('compileSdk = 36' if kotlin_dsl else 'compileSdk 36'))
+                  if not found_min:
+                      additions.append(indent + ('minSdk = 24' if kotlin_dsl else 'minSdk 24'))
+                  insert_at = android_match.end()
+                  joined = '\n'.join(updated)
+                  joined = joined[:insert_at] + '\n' + '\n'.join(additions) + joined[insert_at:]
+                  updated = joined.splitlines()
+
+              result = '\n'.join(updated) + ('\n' if source.endswith('\n') else '')
+              if not re.search(r'(?m)^\s*compileSdk\s*(?:=\s*)?36\s*$', result):
+                  raise RuntimeError('compileSdk was not set to 36 in ' + path)
+              if not re.search(r'(?m)^\s*minSdk\s*(?:=\s*)?24\s*$', result):
+                  raise RuntimeError('minSdk was not set to 24 in ' + path)
+              open(path, 'w', encoding='utf-8').write(result)
+              print('SDK levels forced:', path, '(compileSdk=36, minSdk=24)')
+
+          gradle_files = [
+              'app/android/app/build.gradle.kts',
+              'app/android/app/build.gradle',
+          ]
+          patched = 0
+          for gradle_file in gradle_files:
+              if os.path.isfile(gradle_file):
+                  force_sdk_levels(gradle_file)
+                  patched += 1
+          if not patched:
+              sys.exit('GRADLE PATCH FAILED: no app/build.gradle.kts or app/build.gradle found')
+
+          # --- Launcher icon ---
           if not os.path.exists('icon.png'):
-              im=Image.new('RGBA',(512,512),(11,20,26,255)); d=ImageDraw.Draw(im)
-              d.rounded_rectangle((150,90,230,330),20,fill=(0,168,132,255)); d.pieslice((90,230,330,440),0,180,fill=(0,168,132,255))
+              im = Image.new('RGBA', (512, 512), (11, 20, 26, 255))
+              d = ImageDraw.Draw(im)
+              d.rounded_rectangle((150, 90, 230, 330), 20, fill=(0, 168, 132, 255))
+              d.pieslice((90, 230, 330, 440), 0, 180, fill=(0, 168, 132, 255))
               im.save('icon.png')
-          im=Image.open('icon.png').convert('RGBA')
-          for d,z in {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}.items():
-              im.resize((z,z)).save('app/android/app/src/main/res/mipmap-%s/ic_launcher.png'%d)
+          im = Image.open('icon.png').convert('RGBA')
+          for density, size in {
+              'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192
+          }.items():
+              target = 'app/android/app/src/main/res/mipmap-%s/ic_launcher.png' % density
+              os.makedirs(os.path.dirname(target), exist_ok=True)
+              im.resize((size, size)).save(target)
           EOF_PY
           cat > patch_plugins.py <<'EOF_PL'
           import glob,os,re
